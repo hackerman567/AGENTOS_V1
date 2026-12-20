@@ -1,6 +1,3 @@
-Here is a clean, professional `README.md` you can copy-paste into [README.md](file:///d:/Amazon/AgentOS/README.md):
-
-```markdown
 # 🚀 AgentOS
 
 **AgentOS** is an emotionally-aware multi-agent cognitive orchestration platform built to **ship on AWS**. It enables developers to visually compose, audit, monitor, and deploy AI agent pipelines using a drag-and-drop DAG Composer, real-time Swarm Synchrony telemetry, and production-ready AWS containerization.
@@ -75,4 +72,3 @@ docker-compose up --build -d
 ## ☁️ Deploying on AWS
 
 See [AWS_DEPLOYMENT.md](./AWS_DEPLOYMENT.md) for full instructions on pushing to **Amazon ECR** and deploying to **AWS App Runner** or **Amazon ECS (Fargate)**.
-```
