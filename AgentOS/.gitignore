@@ -1,0 +1,65 @@
+# -----------------------
+# Node.js & Frontend (Vite/React)
+# -----------------------
+# Dependencies
+frontend/node_modules/
+frontend/.pnp
+frontend/.pnp.js
+
+# Testing
+frontend/coverage/
+
+# Production Build
+frontend/dist/
+frontend/dist-ssr/
+frontend/build/
+
+# Vite Cache
+frontend/.vite/
+
+# -----------------------
+# Python & Backend (FastAPI)
+# -----------------------
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Pytest / Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs and Databases
+*.log
+*.sqlite3
+*.db
+
+# -----------------------
+# Environment Variables
+# -----------------------
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.pem
+
+# -----------------------
+# IDEs & OS Files
+# -----------------------
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db

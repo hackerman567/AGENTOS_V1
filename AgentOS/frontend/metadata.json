@@ -1,0 +1,6 @@
+{
+  "name": "AgentOS",
+  "description": "Unified AI Agent Platform with deep emotional awareness, visual canvas composer, marketplace, and observatory cockpit.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

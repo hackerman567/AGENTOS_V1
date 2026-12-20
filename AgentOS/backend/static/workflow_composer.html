@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentOS — Workflow Composer</title>
+  <meta name="description" content="Visual drag-and-drop DAG pipeline builder for AgentOS." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/reactflow@11.11.4/dist/style.css" />
+
+  <!-- UMD bundles — load order matters -->
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/reactflow@11.11.4/dist/umd/index.js" crossorigin></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-deep:        #050810;
+      --bg-surface:     #0c1120;
+      --bg-card:        #111827;
+      --bg-card-hover:  #1a2438;
+      --bg-glass:       rgba(17,24,39,0.85);
+      --border:         rgba(99,120,180,0.18);
+      --border-active:  rgba(99,180,255,0.45);
+      --accent-blue:    #3b82f6;
+      --accent-violet:  #8b5cf6;
+      --accent-cyan:    #06b6d4;
+      --accent-green:   #10b981;
+      --accent-orange:  #f59e0b;
+      --accent-red:     #ef4444;
+      --text-primary:   #f0f4ff;
+      --text-secondary: #94a3b8;
+      --text-muted:     #475569;
+      --sidebar-w:      272px;
+      --inspector-w:    292px;
+      --toolbar-h:      58px;
+      --statusbar-h:    26px;
+      --radius-sm:      6px;
+      --radius-md:      10px;
+      --radius-lg:      16px;
+    }
+
+    html, body, #root { height: 100%; width: 100%; overflow: hidden; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg-deep); color: var(--text-primary); font-size: 13px; }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(99,120,180,0.3); border-radius: 99px; }
+
+    /* ── Layout ───────────────────────────── */
+    #app { display: flex; flex-direction: column; height: 100%; }
+
+    /* ── Topbar ───────────────────────────── */
+    #topbar {
+      height: var(--toolbar-h);
+      min-height: var(--toolbar-h);
+      display: flex; align-items: center; gap: 8px;
+      padding: 0 14px;
+      background: rgba(5,8,16,0.97);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(20px);
+      z-index: 100; flex-shrink: 0;
+      overflow-x: auto;
+    }
+    .logo { display:flex; align-items:center; gap:8px; font-weight:800; font-size:15px; letter-spacing:-0.3px; white-space:nowrap; flex-shrink:0; }
+    .logo-dot { width:8px; height:8px; background:var(--accent-cyan); border-radius:50%; box-shadow:0 0 8px var(--accent-cyan); animation:pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.45} }
+    .vdiv { width:1px; height:26px; background:var(--border); flex-shrink:0; margin:0 2px; }
+
+    #pipe-name {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: 'Inter', sans-serif;
+      font-size: 13px; padding: 6px 12px;
+      width: 210px; outline: none;
+      transition: border-color .2s;
+      flex-shrink: 0;
+    }
+    #pipe-name:focus { border-color: var(--accent-blue); }
+
+    .tbar-group { display:flex; align-items:center; gap:5px; }
+    .ml-auto { margin-left:auto; }
+
+    /* ── Buttons ───────────────────────────── */
+    .btn {
+      display:inline-flex; align-items:center; gap:5px;
+      padding:6px 13px; border-radius:var(--radius-sm);
+      font-family:'Inter',sans-serif; font-size:12px; font-weight:600;
+      cursor:pointer; border:1px solid transparent;
+      transition:all .16s ease; white-space:nowrap; user-select:none;
+      flex-shrink:0;
+    }
+    .btn:disabled { opacity:.35; cursor:not-allowed; pointer-events:none; }
+    .btn-icon { padding:6px 9px; }
+    .btn-ghost { background:transparent; border-color:var(--border); color:var(--text-secondary); }
+    .btn-ghost:hover { background:rgba(255,255,255,0.05); color:var(--text-primary); border-color:rgba(99,120,180,0.35); }
+    .btn-primary { background:linear-gradient(135deg,var(--accent-blue),var(--accent-violet)); color:#fff; }
+    .btn-primary:hover { filter:brightness(1.15); box-shadow:0 0 16px rgba(59,130,246,0.4); }
+    .btn-success { background:linear-gradient(135deg,#059669,#10b981); color:#fff; }
+    .btn-success:hover { filter:brightness(1.12); box-shadow:0 0 14px rgba(16,185,129,0.35); }
+    .btn-warning { background:linear-gradient(135deg,#d97706,#f59e0b); color:#fff; }
+    .btn-warning:hover { filter:brightness(1.12); }
+    .btn-danger { background:linear-gradient(135deg,#b91c1c,#ef4444); color:#fff; }
+    .btn-danger:hover { filter:brightness(1.12); }
+    .btn-cyan { background:transparent; border-color:rgba(6,182,212,0.45); color:var(--accent-cyan); }
+    .btn-cyan:hover { background:rgba(6,182,212,0.1); }
+
+    /* ── Main Row ──────────────────────────── */
+    #main-row { flex:1; display:flex; overflow:hidden; min-height:0; }
+
+    /* ── Left Sidebar ──────────────────────── */
+    #sidebar {
+      width:var(--sidebar-w); min-width:var(--sidebar-w);
+      background:var(--bg-glass); border-right:1px solid var(--border);
+      display:flex; flex-direction:column; overflow:hidden;
+    }
+    #sidebar-hdr { padding:12px 12px 10px; border-bottom:1px solid var(--border); }
+    #sidebar-hdr h2 { font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text-muted); margin-bottom:9px; }
+    #agent-search {
+      width:100%; background:rgba(255,255,255,0.05);
+      border:1px solid var(--border); border-radius:var(--radius-sm);
+      color:var(--text-primary); font-family:'Inter',sans-serif; font-size:12px;
+      padding:6px 10px 6px 30px; outline:none; transition:border-color .2s;
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.35-4.35'/%3E%3C/svg%3E");
+      background-repeat:no-repeat; background-position:9px center;
+    }
+    #agent-search:focus { border-color:var(--accent-blue); }
+
+    #trust-filters { display:flex; flex-wrap:wrap; gap:5px; padding:9px 12px 0; }
+    .chip {
+      padding:3px 9px; border-radius:99px; font-size:10.5px; font-weight:600;
+      cursor:pointer; border:1px solid transparent; transition:all .15s; user-select:none;
+    }
+    .chip-all       { background:rgba(148,163,184,.1);  color:var(--text-secondary); border-color:rgba(148,163,184,.25); }
+    .chip-all.on    { background:rgba(148,163,184,.22); color:var(--text-primary); }
+    .chip-verified  { background:rgba(16,185,129,.1);   color:var(--accent-green);  border-color:rgba(16,185,129,.3); }
+    .chip-verified.on { background:rgba(16,185,129,.22); }
+    .chip-trusted   { background:rgba(59,130,246,.1);   color:var(--accent-blue);   border-color:rgba(59,130,246,.3); }
+    .chip-trusted.on  { background:rgba(59,130,246,.22); }
+    .chip-unverified{ background:rgba(245,158,11,.1);   color:var(--accent-orange); border-color:rgba(245,158,11,.3); }
+    .chip-unverified.on { background:rgba(245,158,11,.22); }
+    .chip-untrusted { background:rgba(239,68,68,.1);    color:var(--accent-red);    border-color:rgba(239,68,68,.3); }
+    .chip-untrusted.on  { background:rgba(239,68,68,.22); }
+
+    #agent-list { flex:1; overflow-y:auto; padding:9px 9px; display:flex; flex-direction:column; gap:7px; }
+
+    .acard {
+      background:var(--bg-card); border:1px solid var(--border);
+      border-radius:var(--radius-md); padding:11px 11px;
+      cursor:grab; transition:all .18s ease; user-select:none;
+    }
+    .acard:hover { background:var(--bg-card-hover); border-color:var(--border-active); transform:translateY(-1px); box-shadow:0 4px 18px rgba(59,130,246,0.12); }
+    .acard:active { cursor:grabbing; transform:scale(0.98); }
+    .acard-name { font-size:12px; font-weight:700; color:var(--text-primary); margin-bottom:4px; display:flex; align-items:center; gap:6px; }
+    .acard-desc { font-size:11px; color:var(--text-secondary); line-height:1.45; margin-bottom:7px; }
+    .acard-foot { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px; }
+    .tag-row { display:flex; gap:3px; flex-wrap:wrap; }
+    .tag { font-size:10px; font-weight:500; padding:2px 6px; border-radius:99px; background:rgba(6,182,212,0.1); color:var(--accent-cyan); border:1px solid rgba(6,182,212,0.2); }
+    .tbadge { font-size:10px; font-weight:700; padding:2px 7px; border-radius:99px; letter-spacing:.04em; text-transform:uppercase; }
+    .tb-verified   { background:rgba(16,185,129,.15); color:var(--accent-green);  border:1px solid rgba(16,185,129,.3); }
+    .tb-trusted    { background:rgba(59,130,246,.15); color:var(--accent-blue);   border:1px solid rgba(59,130,246,.3); }
+    .tb-unverified { background:rgba(245,158,11,.15); color:var(--accent-orange); border:1px solid rgba(245,158,11,.3); }
+    .tb-untrusted  { background:rgba(239,68,68,.15);  color:var(--accent-red);    border:1px solid rgba(239,68,68,.3); }
+    .lat { font-size:10px; color:var(--text-muted); font-family:'JetBrains Mono',monospace; }
+
+    /* ── Canvas ───────────────────────────── */
+    #canvas-area { flex:1; position:relative; background:var(--bg-deep); overflow:hidden; }
+
+    /* ReactFlow overrides */
+    .react-flow__background { background:var(--bg-deep) !important; }
+    .react-flow__background pattern circle { fill:rgba(99,120,180,0.18) !important; }
+    .react-flow__edge-path { stroke:rgba(99,130,220,0.7) !important; stroke-width:2 !important; }
+    .react-flow__edge.selected .react-flow__edge-path { stroke:var(--accent-violet) !important; stroke-width:2.5 !important; }
+    .react-flow__arrowhead { fill:rgba(99,130,220,0.7) !important; }
+    .react-flow__minimap { background:var(--bg-card) !important; border:1px solid var(--border) !important; border-radius:var(--radius-md) !important; }
+    .react-flow__minimap-mask { fill:rgba(5,8,16,0.55) !important; }
+    .react-flow__minimap-node { fill:var(--accent-blue) !important; }
+    .react-flow__controls { background:var(--bg-card) !important; border:1px solid var(--border) !important; border-radius:var(--radius-md) !important; box-shadow:none !important; }
+    .react-flow__controls-button { background:var(--bg-card) !important; border-bottom:1px solid var(--border) !important; color:var(--text-secondary) !important; fill:var(--text-secondary) !important; }
+    .react-flow__controls-button:hover { background:var(--bg-card-hover) !important; fill:var(--text-primary) !important; }
+    .react-flow__attribution { display:none !important; }
+    .react-flow__handle { width:10px !important; height:10px !important; background:var(--accent-blue) !important; border:2px solid var(--bg-deep) !important; transition:all .15s !important; border-radius:50% !important; }
+    .react-flow__handle:hover { background:var(--accent-cyan) !important; box-shadow:0 0 8px var(--accent-cyan) !important; transform:scale(1.4) !important; }
+    .react-flow__panel { font-family:'Inter',sans-serif; }
+
+    /* ── DAG Node ──────────────────────────── */
+    .dag-node {
+      background:#131e35; border:1.5px solid rgba(59,130,246,0.35);
+      border-radius:var(--radius-md); min-width:168px; max-width:220px;
+      box-shadow:0 4px 18px rgba(0,0,0,0.4);
+      transition:box-shadow .2s, border-color .2s; cursor:pointer;
+      font-family:'Inter',sans-serif;
+    }
+    .dag-node:hover { border-color:rgba(99,180,255,0.5); box-shadow:0 6px 26px rgba(0,0,0,0.5), 0 0 14px rgba(59,130,246,0.15); }
+    .dag-node.sel { border-color:#8b5cf6 !important; box-shadow:0 0 0 2px rgba(139,92,246,0.3), 0 6px 26px rgba(0,0,0,0.5) !important; }
+    .dag-node-hdr { padding:9px 11px 7px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:7px; border-radius:var(--radius-md) var(--radius-md) 0 0; }
+    .dag-node-ico { width:28px; height:28px; border-radius:7px; display:flex; align-items:center; justify-content:center; font-size:14px; flex-shrink:0; }
+    .dag-node-title { font-size:12px; font-weight:700; color:var(--text-primary); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .dag-node-body { padding:7px 11px 9px; }
+    .dag-node-desc { font-size:10.5px; color:var(--text-secondary); line-height:1.45; margin-bottom:5px; }
+    .dag-node-meta { display:flex; align-items:center; justify-content:space-between; }
+    .dag-node-id { font-size:9.5px; font-family:'JetBrains Mono',monospace; color:var(--text-muted); }
+
+    /* ── Empty state ───────────────────────── */
+    #empty-state {
+      position:absolute; inset:0; display:flex; flex-direction:column;
+      align-items:center; justify-content:center; pointer-events:none;
+      opacity:0.45; transition:opacity .3s;
+    }
+    #empty-state.hidden { opacity:0; }
+    #empty-state svg { margin-bottom:14px; }
+    #empty-state p { font-size:14px; color:var(--text-muted); font-weight:500; }
+    #empty-state small { font-size:11px; color:var(--text-muted); margin-top:5px; }
+
+    /* ── Inspector ─────────────────────────── */
+    #inspector {
+      width:var(--inspector-w); min-width:var(--inspector-w);
+      background:var(--bg-glass); border-left:1px solid var(--border);
+      display:flex; flex-direction:column; overflow:hidden;
+      transition:width .2s, min-width .2s;
+    }
+    #inspector.collapsed { width:0 !important; min-width:0 !important; overflow:hidden; }
+    #insp-hdr { padding:12px 12px 10px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
+    #insp-hdr h2 { font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text-muted); }
+    #insp-body { flex:1; overflow-y:auto; padding:13px; }
+
+    #insp-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; opacity:.4; text-align:center; gap:8px; }
+    #insp-empty p { font-size:12px; color:var(--text-muted); }
+
+    .isec { margin-bottom:15px; }
+    .isec-title { font-size:10px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--text-muted); margin-bottom:7px; padding-bottom:5px; border-bottom:1px solid var(--border); }
+    .ifield { margin-bottom:9px; }
+    .ilabel { font-size:11px; color:var(--text-secondary); margin-bottom:4px; font-weight:500; }
+    .iinput {
+      width:100%; background:rgba(255,255,255,0.04); border:1px solid var(--border);
+      border-radius:var(--radius-sm); color:var(--text-primary);
+      font-family:'Inter',sans-serif; font-size:12px; padding:6px 10px;
+      outline:none; transition:border-color .2s;
+    }
+    .iinput:focus { border-color:var(--accent-blue); }
+    .iselect { width:100%; background:#0c1120; border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--text-primary); font-family:'Inter',sans-serif; font-size:12px; padding:6px 10px; outline:none; }
+    .itoggle-row { display:flex; align-items:center; justify-content:space-between; padding:5px 0; }
+    .itoggle-label { font-size:12px; color:var(--text-primary); }
+    .toggle { position:relative; width:34px; height:19px; cursor:pointer; }
+    .toggle input { opacity:0; width:0; height:0; }
+    .t-track { position:absolute; inset:0; background:rgba(255,255,255,0.08); border-radius:99px; border:1px solid var(--border); transition:background .2s; }
+    .toggle input:checked + .t-track { background:var(--accent-blue); border-color:var(--accent-blue); }
+    .t-knob { position:absolute; top:3px; left:3px; width:11px; height:11px; background:#fff; border-radius:50%; transition:transform .2s; }
+    .toggle input:checked ~ .t-knob { transform:translateX(15px); }
+
+    /* ── Bottom Panel ──────────────────────── */
+    #bottom-panel {
+      position:absolute; bottom:0; left:0; right:0;
+      background:rgba(5,8,16,0.97); border-top:1px solid var(--border);
+      backdrop-filter:blur(20px); transition:transform .3s ease;
+      transform:translateY(100%); z-index:50; max-height:360px; overflow-y:auto;
+    }
+    #bottom-panel.open { transform:translateY(0); }
+    #bp-hdr {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:9px 14px; border-bottom:1px solid var(--border);
+      position:sticky; top:0; background:rgba(5,8,16,0.97); z-index:1;
+    }
+    #bp-tabs { display:flex; gap:6px; }
+    #bp-body { padding:13px 14px; }
+
+    /* ── Report Cards ──────────────────────── */
+    .report-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:9px; margin-bottom:14px; }
+    .rc { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:13px 11px; text-align:center; }
+    .rc .val { font-size:26px; font-weight:800; margin-bottom:3px; }
+    .rc .lbl { font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:.06em; }
+    .rc-pass { border-color:rgba(16,185,129,.3); } .rc-pass .val { color:var(--accent-green); }
+    .rc-fail { border-color:rgba(239,68,68,.3); }  .rc-fail .val { color:var(--accent-red); }
+    .rc-warn { border-color:rgba(245,158,11,.3); } .rc-warn .val { color:var(--accent-orange); }
+    .rc-safe { border-color:rgba(59,130,246,.3); } .rc-safe .val { font-size:17px; color:var(--accent-blue); }
+    .defects { display:flex; flex-direction:column; gap:6px; }
+    .defect { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:7px 11px; display:flex; align-items:flex-start; gap:9px; font-size:11px; }
+    .dsev { font-size:10px; font-weight:700; padding:2px 6px; border-radius:99px; white-space:nowrap; flex-shrink:0; }
+    .dsev-critical { background:rgba(239,68,68,.18); color:var(--accent-red); border:1px solid rgba(239,68,68,.3); }
+    .dsev-high { background:rgba(245,158,11,.18); color:var(--accent-orange); border:1px solid rgba(245,158,11,.3); }
+    .dsev-low { background:rgba(16,185,129,.15); color:var(--accent-green); border:1px solid rgba(16,185,129,.25); }
+
+    /* ── Exec Order ────────────────────────── */
+    .eo-list { display:flex; flex-direction:column; gap:6px; }
+    .eo-item { display:flex; align-items:center; gap:9px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:8px 11px; }
+    .eo-num { width:22px; height:22px; background:linear-gradient(135deg,var(--accent-blue),var(--accent-violet)); border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; flex-shrink:0; }
+    .eo-name { font-size:12px; font-weight:600; color:var(--text-primary); }
+    .eo-par { margin-left:auto; font-size:10px; padding:2px 7px; border-radius:99px; background:rgba(245,158,11,.15); color:var(--accent-orange); border:1px solid rgba(245,158,11,.3); }
+
+    /* ── Validation ────────────────────────── */
+    .val-ok   { display:flex; align-items:center; gap:8px; padding:8px 12px; background:rgba(16,185,129,.08); border:1px solid rgba(16,185,129,.25); border-radius:var(--radius-sm); font-size:11px; color:var(--accent-green); }
+    .val-err  { display:flex; align-items:center; gap:8px; padding:7px 12px; background:rgba(239,68,68,.08); border:1px solid rgba(239,68,68,.25); border-radius:var(--radius-sm); font-size:11px; color:var(--accent-red); margin-bottom:5px; }
+    .val-warn { display:flex; align-items:center; gap:8px; padding:7px 12px; background:rgba(245,158,11,.08); border:1px solid rgba(245,158,11,.25); border-radius:var(--radius-sm); font-size:11px; color:var(--accent-orange); margin-bottom:5px; }
+    .val-list { display:flex; flex-direction:column; }
+
+    /* ── Toast ─────────────────────────────── */
+    #toast-wrap { position:fixed; bottom:32px; left:50%; transform:translateX(-50%); z-index:9999; display:flex; flex-direction:column; gap:7px; align-items:center; pointer-events:none; }
+    .toast { padding:9px 16px; border-radius:var(--radius-md); font-size:12px; font-weight:600; backdrop-filter:blur(20px); animation:tIn .25s ease,tOut .3s ease 2.5s forwards; display:flex; align-items:center; gap:7px; border:1px solid transparent; max-width:400px; }
+    .t-info    { background:rgba(59,130,246,.15);  color:#93c5fd; border-color:rgba(59,130,246,.3); }
+    .t-success { background:rgba(16,185,129,.15);  color:#6ee7b7; border-color:rgba(16,185,129,.3); }
+    .t-error   { background:rgba(239,68,68,.15);   color:#fca5a5; border-color:rgba(239,68,68,.3); }
+    .t-warning { background:rgba(245,158,11,.15);  color:#fcd34d; border-color:rgba(245,158,11,.3); }
+    @keyframes tIn  { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+    @keyframes tOut { from{opacity:1} to{opacity:0} }
+
+    /* ── Spinner ───────────────────────────── */
+    .spin { width:13px;height:13px;border:2px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:sp .6s linear infinite;display:inline-block; }
+    @keyframes sp { to{transform:rotate(360deg)} }
+
+    /* ── Status Bar ────────────────────────── */
+    #statusbar { height:var(--statusbar-h); min-height:var(--statusbar-h); padding:0 12px; display:flex; align-items:center; gap:10px; font-size:11px; color:var(--text-muted); background:rgba(5,8,16,0.92); border-top:1px solid rgba(99,120,180,.1); flex-shrink:0; }
+    .sb-dot { width:5px;height:5px;border-radius:50%;background:var(--accent-green); }
+    .sb-sep { color:var(--border); }
+    #ps-badge { margin-left:auto; font-size:10px; font-weight:700; padding:2px 10px; border-radius:99px; text-transform:uppercase; letter-spacing:.05em; }
+    .ps-draft    { background:rgba(148,163,184,.1);  color:var(--text-secondary); border:1px solid rgba(148,163,184,.2); }
+    .ps-passed   { background:rgba(16,185,129,.1);   color:var(--accent-green);   border:1px solid rgba(16,185,129,.25); }
+    .ps-failed   { background:rgba(239,68,68,.1);    color:var(--accent-red);     border:1px solid rgba(239,68,68,.25); }
+    .ps-deployed { background:rgba(59,130,246,.1);   color:var(--accent-blue);    border:1px solid rgba(59,130,246,.25); }
+    .ps-rolled   { background:rgba(139,92,246,.1);   color:var(--accent-violet);  border:1px solid rgba(139,92,246,.25); }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<div id="toast-wrap"></div>
+
+<script>
+// ── Globals from UMD bundles ───────────────────────────────────────────────
+const {
+  useState, useCallback, useRef, useEffect, useMemo
+} = React;
+const { createRoot } = ReactDOM;
+
+const {
+  ReactFlow,
+  Background,
+  Controls,
+  MiniMap,
+  addEdge,
+  applyNodeChanges,
+  applyEdgeChanges,
+  Handle,
+  Position,
+  ReactFlowProvider,
+  useReactFlow,
+  MarkerType,
+  BackgroundVariant,
+  Panel
+} = window.ReactFlow;
+
+const e = React.createElement;
+const BASE = '';
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function toast(msg, type = 'info') {
+  const c = document.getElementById('toast-wrap');
+  const el = document.createElement('div');
+  el.className = `toast t-${type}`;
+  const icons = { info:'ℹ️', success:'✅', error:'❌', warning:'⚠️' };
+  el.innerHTML = `<span>${icons[type]||''}</span><span>${msg}</span>`;
+  c.appendChild(el);
+  setTimeout(() => el.remove(), 2900);
+}
+
+const CM = {
+  verified:   { bg:'#0d2b1f', accent:'#10b981', icon:'🛡️' },
+  trusted:    { bg:'#0d1e35', accent:'#3b82f6', icon:'✅' },
+  unverified: { bg:'#2b1e00', accent:'#f59e0b', icon:'⚠️' },
+  untrusted:  { bg:'#2b0d0d', accent:'#ef4444', icon:'🚫' },
+};
+
+// ── Custom DAG Node ────────────────────────────────────────────────────────
+function AgentNode({ data, selected }) {
+  const cm = CM[data.trust_status] || CM.unverified;
+  return e('div', {
+    className: `dag-node ${selected ? 'sel' : ''}`,
+    style: { borderColor: selected ? '#8b5cf6' : cm.accent + '55' }
+  },
+    e(Handle, { type:'target', position:Position.Left, id:'tl' }),
+    e(Handle, { type:'source', position:Position.Right, id:'sr' }),
+    e('div', { className:'dag-node-hdr' },
+      e('div', { className:'dag-node-ico', style:{ background:cm.bg, border:`1.5px solid ${cm.accent}40` } }, cm.icon),
+      e('div', { className:'dag-node-title', title:data.label }, data.label),
+      e('span', { className:`tbadge tb-${data.trust_status}` }, data.trust_status)
+    ),
+    e('div', { className:'dag-node-body' },
+      e('p', { className:'dag-node-desc' }, data.description || 'AI Agent'),
+      e('div', { className:'dag-node-meta' },
+        e('span', { className:'dag-node-id' }, data.node_id ? data.node_id.slice(-8) : ''),
+        e('span', { className:'lat' }, `~${data.avg_latency_ms}ms`)
+      )
+    )
+  );
+}
+
+const nodeTypes = { agentNode: AgentNode };
+
+const EDGE_DEFAULTS = {
+  animated: true,
+  style: { stroke:'rgba(99,130,220,0.7)', strokeWidth:2 },
+  markerEnd: { type: MarkerType.ArrowClosed, color:'rgba(99,130,220,0.7)' }
+};
+
+// ── WorkflowComposer ───────────────────────────────────────────────────────
+function WorkflowComposer() {
+  const [agents,    setAgents]    = useState([]);
+  const [nodes,     setNodes]     = useState([]);
+  const [edges,     setEdges]     = useState([]);
+  const [selNode,   setSelNode]   = useState(null);
+  const [searchQ,   setSearchQ]   = useState('');
+  const [trust,     setTrust]     = useState('all');
+  const [pipeName,  setPipeName]  = useState('My Workflow');
+  const [pipeId,    setPipeId]    = useState(null);
+  const [pipeStatus,setPipeStatus]= useState('draft');
+  const [sbReport,  setSbReport]  = useState(null);
+  const [execOrder, setExecOrder] = useState([]);
+  const [btab,      setBtab]      = useState(null);
+  const [valResult, setValResult] = useState(null);
+  const [loading,   setLoading]   = useState({});
+  const [hist,      setHist]      = useState([{nodes:[],edges:[]}]);
+  const [histIdx,   setHistIdx]   = useState(0);
+  const [inspOpen,  setInspOpen]  = useState(true);
+
+  // v11 API
+  const { project } = useReactFlow();
+
+  // Load agents
+  useEffect(() => {
+    fetch(`${BASE}/api/v1/agents/all`)
+      .then(r => r.json())
+      .then(d => setAgents(Array.isArray(d) ? d : []))
+      .catch(() => toast('Could not load agents', 'error'));
+  }, []);
+
+  // Filtered agents
+  const filteredAgents = useMemo(() =>
+    agents.filter(a => {
+      const q = searchQ.toLowerCase();
+      const mQ = !q || a.name.toLowerCase().includes(q) || (a.description||'').toLowerCase().includes(q) || (a.capability_tags||[]).some(t=>t.includes(q));
+      const mT = trust === 'all' || a.trust_status === trust;
+      return mQ && mT;
+    }), [agents, searchQ, trust]);
+
+  // History
+  const pushHist = useCallback((n, ed) => {
+    setHist(h => {
+      const t = h.slice(0, histIdx + 1);
+      return [...t, { nodes: JSON.parse(JSON.stringify(n)), edges: JSON.parse(JSON.stringify(ed)) }];
+    });
+    setHistIdx(i => i + 1);
+  }, [histIdx]);
+
+  const undo = useCallback(() => {
+    if (histIdx <= 0) { toast('Nothing to undo','info'); return; }
+    const p = hist[histIdx - 1];
+    setNodes(p.nodes); setEdges(p.edges); setHistIdx(i=>i-1); setSelNode(null);
+  }, [hist, histIdx]);
+
+  const redo = useCallback(() => {
+    if (histIdx >= hist.length - 1) { toast('Nothing to redo','info'); return; }
+    const n = hist[histIdx + 1];
+    setNodes(n.nodes); setEdges(n.edges); setHistIdx(i=>i+1); setSelNode(null);
+  }, [hist, histIdx]);
+
+  // Node/edge callbacks
+  const onNodesChange = useCallback(changes => {
+    setNodes(ns => {
+      const up = applyNodeChanges(changes, ns);
+      const sig = changes.some(c => c.type !== 'select' && c.type !== 'dimensions');
+      if (sig) pushHist(up, edges);
+      return up;
+    });
+  }, [edges, pushHist]);
+
+  const onEdgesChange = useCallback(changes => {
+    setEdges(es => {
+      const up = applyEdgeChanges(changes, es);
+      pushHist(nodes, up);
+      return up;
+    });
+  }, [nodes, pushHist]);
+
+  const onConnect = useCallback(params => {
+    setEdges(es => {
+      const ne = addEdge({ ...params, ...EDGE_DEFAULTS }, es);
+      pushHist(nodes, ne);
+      return ne;
+    });
+  }, [nodes, pushHist]);
+
+  const onNodeClick = useCallback((_ev, node) => { setSelNode(node); setInspOpen(true); }, []);
+  const onPaneClick = useCallback(() => setSelNode(null), []);
+
+  // Drag & drop
+  const onDragOver = useCallback(ev => { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; }, []);
+
+  const onDrop = useCallback(ev => {
+    ev.preventDefault();
+    const raw = ev.dataTransfer.getData('application/agentos-agent');
+    if (!raw) return;
+    const agent = JSON.parse(raw);
+    const bounds = ev.currentTarget.getBoundingClientRect();
+    // v11: project takes coords relative to container
+    const pos = project({ x: ev.clientX - bounds.left, y: ev.clientY - bounds.top });
+    const nid = 'node-' + Date.now().toString(36);
+    const newNode = {
+      id: nid, type: 'agentNode', position: pos,
+      data: {
+        node_id: nid, agent_id: agent.agent_id, label: agent.name,
+        description: agent.description, trust_status: agent.trust_status,
+        avg_latency_ms: agent.avg_latency_ms, capability_tags: agent.capability_tags,
+        config: { timeout:3000, retry:2, memory:false, emotional_context:false, execution_mode:'sequential' }
+      }
+    };
+    setNodes(ns => { const up=[...ns,newNode]; pushHist(up,edges); return up; });
+    toast(`Added "${agent.name}"`, 'success');
+  }, [project, edges, pushHist]);
+
+  // Inspector update
+  const updateConfig = useCallback((key, val) => {
+    if (!selNode) return;
+    setNodes(ns => ns.map(n => {
+      if (n.id !== selNode.id) return n;
+      const up = {...n, data:{...n.data, config:{...n.data.config, [key]:val}}};
+      setSelNode(up); return up;
+    }));
+  }, [selNode]);
+
+  const updateLabel = useCallback(val => {
+    if (!selNode) return;
+    setNodes(ns => ns.map(n => {
+      if (n.id !== selNode.id) return n;
+      const up = {...n, data:{...n.data, label:val}};
+      setSelNode(up); return up;
+    }));
+  }, [selNode]);
+
+  const deleteSelNode = useCallback(() => {
+    if (!selNode) return;
+    setNodes(ns => {
+      const up = ns.filter(n => n.id !== selNode.id);
+      setEdges(es => { const ce=es.filter(ed=>ed.source!==selNode.id&&ed.target!==selNode.id); pushHist(up,ce); return ce; });
+      return up;
+    });
+    setSelNode(null); toast('Node removed','info');
+  }, [selNode, pushHist]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const h = ev => {
+      if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA' || ev.target.tagName === 'SELECT') return;
+      if (ev.key === 'Delete' || ev.key === 'Backspace') deleteSelNode();
+      if ((ev.ctrlKey||ev.metaKey) && ev.key==='z') { ev.preventDefault(); undo(); }
+      if ((ev.ctrlKey||ev.metaKey) && ev.key==='y') { ev.preventDefault(); redo(); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [deleteSelNode, undo, redo]);
+
+  // Serialise
+  const serialize = useCallback(() => ({
+    user_id: 'user_1', pipeline_name: pipeName,
+    dag_nodes: nodes.map(n => ({
+      node_id: n.id, agent_id: n.data.agent_id,
+      label: n.data.label, position: n.position,
+      trust_status: n.data.trust_status,
+      config: n.data.config
+    })),
+    edges: edges.map(ed => ({ source: ed.source, target: ed.target }))
+  }), [nodes, edges, pipeName]);
+
+  // Validate
+  const validate = useCallback(async () => {
+    setLoading(l=>({...l,validate:true}));
+    try {
+      const p = serialize();
+      const r = await fetch(`${BASE}/api/v1/pipeline/validate`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ dag_nodes:p.dag_nodes, edges:p.edges })
+      });
+      const d = await r.json();
+      setValResult(d); setBtab('validate');
+      d.valid ? toast('DAG is valid!','success') : toast(`Validation failed: ${d.errors[0]}`,'error');
+    } catch { toast('Validation request failed','error'); }
+    finally { setLoading(l=>({...l,validate:false})); }
+  }, [serialize]);
+
+  // Save
+  const save = useCallback(async () => {
+    if (!nodes.length) { toast('Add at least one node','warning'); return null; }
+    setLoading(l=>({...l,save:true}));
+    try {
+      const p = serialize();
+      const r = await fetch(`${BASE}/api/v1/pipeline/create`, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(p)
+      });
+      const d = await r.json();
+      setPipeId(d.pipeline_id); setPipeStatus('draft'); setSbReport(null);
+      toast(`Saved! ID: ${d.pipeline_id.slice(0,8)}…`, 'success');
+      return d.pipeline_id;
+    } catch { toast('Save failed','error'); return null; }
+    finally { setLoading(l=>({...l,save:false})); }
+  }, [nodes, serialize]);
+
+  // Sandbox
+  const runSandbox = useCallback(async () => {
+    setLoading(l=>({...l,sandbox:true}));
+    try {
+      let id = pipeId;
+      if (!id) { id = await save(); }
+      if (!id) return;
+      const r = await fetch(`${BASE}/api/v1/pipeline/${id}/sandbox`, { method:'POST' });
+      const d = await r.json();
+      setSbReport(d); setBtab('sandbox');
+      setPipeStatus(d.safe_to_deploy ? 'sandbox_passed' : 'sandbox_failed');
+      d.safe_to_deploy ? toast('Sandbox passed — ready to deploy!','success') : toast('Sandbox failed — check report','error');
+    } catch { toast('Sandbox execution failed','error'); }
+    finally { setLoading(l=>({...l,sandbox:false})); }
+  }, [pipeId, save]);
+
+  // Deploy
+  const deploy = useCallback(async () => {
+    if (!pipeId) { toast('Save & sandbox first','warning'); return; }
+    setLoading(l=>({...l,deploy:true}));
+    try {
+      const r = await fetch(`${BASE}/api/v1/pipeline/${pipeId}/deploy`, { method:'POST' });
+      if (!r.ok) { const er=await r.json(); toast(er.error||er.detail,'error'); return; }
+      setPipeStatus('deployed'); toast('Pipeline deployed!','success');
+    } catch { toast('Deploy failed','error'); }
+    finally { setLoading(l=>({...l,deploy:false})); }
+  }, [pipeId]);
+
+  // Rollback
+  const rollback = useCallback(async () => {
+    if (!pipeId) { toast('No pipeline to rollback','warning'); return; }
+    setLoading(l=>({...l,rollback:true}));
+    try {
+      await fetch(`${BASE}/api/v1/pipeline/${pipeId}/rollback`, { method:'POST' });
+      setPipeStatus('rolled_back'); toast('Pipeline rolled back','info');
+    } catch { toast('Rollback failed','error'); }
+    finally { setLoading(l=>({...l,rollback:false})); }
+  }, [pipeId]);
+
+  // Exec Order
+  const preview = useCallback(async () => {
+    if (!nodes.length) { toast('Add nodes first','warning'); return; }
+    setLoading(l=>({...l,preview:true}));
+    try {
+      const p = serialize();
+      const r = await fetch(`${BASE}/api/v1/pipeline/preview`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ dag_nodes:p.dag_nodes, edges:p.edges })
+      });
+      const d = await r.json();
+      setExecOrder(d.execution_order || []); setBtab('exec');
+    } catch { toast('Preview failed','error'); }
+    finally { setLoading(l=>({...l,preview:false})); }
+  }, [nodes, serialize]);
+
+  // Clear
+  const clearCanvas = useCallback(() => {
+    setNodes([]); setEdges([]); setSelNode(null); setSbReport(null);
+    setPipeId(null); setPipeStatus('draft'); setValResult(null); setExecOrder([]); setBtab(null);
+    pushHist([], []);  toast('Canvas cleared','info');
+  }, [pushHist]);
+
+  // Status
+  const statusClass = ({draft:'ps-draft',sandbox_passed:'ps-passed',sandbox_failed:'ps-failed',deployed:'ps-deployed',rolled_back:'ps-rolled'})[pipeStatus]||'ps-draft';
+  const statusLabel = pipeStatus.replace(/_/g,' ');
+
+  // ── Render ───────────────────────────────────────────────────────────────
+  return e(React.Fragment, null,
+
+    // TOPBAR
+    e('div', {id:'topbar'},
+      e('div', {className:'logo'}, e('div',{className:'logo-dot'}), 'AgentOS'),
+      e('div', {className:'vdiv'}),
+      e('span', {style:{fontSize:'11px',color:'var(--text-muted)',whiteSpace:'nowrap'}}, 'Workflow Composer'),
+      e('div', {className:'vdiv'}),
+      e('input', {id:'pipe-name', value:pipeName, onChange:ev=>setPipeName(ev.target.value), placeholder:'Pipeline name…', 'aria-label':'Pipeline name'}),
+      e('div', {className:'tbar-group'},
+        e('button', {id:'btn-undo',  className:'btn btn-ghost btn-icon', onClick:undo,  title:'Undo Ctrl+Z'}, '↩'),
+        e('button', {id:'btn-redo',  className:'btn btn-ghost btn-icon', onClick:redo,  title:'Redo Ctrl+Y'}, '↪'),
+        e('button', {id:'btn-clear', className:'btn btn-ghost btn-icon', onClick:clearCanvas, title:'Clear canvas'}, '🗑'),
+      ),
+      e('div', {className:'vdiv'}),
+      e('div', {className:'tbar-group'},
+        e('button', {id:'btn-validate', className:'btn btn-cyan', onClick:validate, disabled:loading.validate||!nodes.length},
+          loading.validate ? e(React.Fragment,null,e('span',{className:'spin'}),'Validating…') : '⬡ Validate'),
+        e('button', {id:'btn-preview', className:'btn btn-ghost', onClick:preview, disabled:loading.preview||!nodes.length},
+          loading.preview ? e(React.Fragment,null,e('span',{className:'spin'}),'…') : '⚡ Exec Order'),
+      ),
+      e('div', {className:'tbar-group ml-auto'},
+        e('button', {id:'btn-save', className:'btn btn-ghost', onClick:save, disabled:loading.save},
+          loading.save ? e(React.Fragment,null,e('span',{className:'spin'}),'Saving…') : '💾 Save Draft'),
+        e('button', {id:'btn-sandbox', className:'btn btn-warning', onClick:runSandbox, disabled:loading.sandbox||!nodes.length},
+          loading.sandbox ? e(React.Fragment,null,e('span',{className:'spin'}),'Running…') : '🧪 Sandbox'),
+        e('button', {id:'btn-deploy', className:'btn btn-success', onClick:deploy, disabled:loading.deploy||pipeStatus!=='sandbox_passed'},
+          loading.deploy ? e(React.Fragment,null,e('span',{className:'spin'}),'Deploying…') : '🚀 Deploy'),
+        e('button', {id:'btn-rollback', className:'btn btn-danger', onClick:rollback, disabled:loading.rollback||pipeStatus!=='deployed'}, '⏮ Rollback'),
+      )
+    ),
+
+    // MAIN ROW
+    e('div', {id:'main-row'},
+
+      // LEFT SIDEBAR
+      e('div', {id:'sidebar'},
+        e('div', {id:'sidebar-hdr'},
+          e('h2', null, 'Agent Palette'),
+          e('input', {id:'agent-search', type:'search', placeholder:'Search agents…', value:searchQ, onChange:ev=>setSearchQ(ev.target.value), 'aria-label':'Search agents'})
+        ),
+        e('div', {id:'trust-filters'},
+          ['all','verified','trusted','unverified','untrusted'].map(t =>
+            e('span', {key:t, className:`chip chip-${t} ${trust===t?'on':''}`, onClick:()=>setTrust(t), role:'button'}, t)
+          )
+        ),
+        e('div', {id:'agent-list'},
+          filteredAgents.length === 0
+            ? e('div', {style:{padding:'20px',textAlign:'center',color:'var(--text-muted)',fontSize:'11px'}}, 'No agents found')
+            : filteredAgents.map(agent =>
+                e('div', {
+                  key: agent.agent_id, className:'acard', draggable:true,
+                  onDragStart: ev => ev.dataTransfer.setData('application/agentos-agent', JSON.stringify(agent)),
+                  title: `Drag to canvas: ${agent.name}`
+                },
+                  e('div', {className:'acard-name'}, CM[agent.trust_status]?.icon||'🤖', agent.name),
+                  e('p', {className:'acard-desc'}, agent.description),
+                  e('div', {className:'acard-foot'},
+                    e('div', {className:'tag-row'}, (agent.capability_tags||[]).slice(0,2).map(t=>e('span',{key:t,className:'tag'},t))),
+                    e('span', {className:`tbadge tb-${agent.trust_status}`}, agent.trust_status),
+                    e('span', {className:'lat'}, `${agent.avg_latency_ms}ms`)
+                  )
+                )
+              )
+        )
+      ),
+
+      // CANVAS
+      e('div', {id:'canvas-area', onDragOver, onDrop},
+        nodes.length === 0 && e('div', {id:'empty-state'},
+          e('svg', {width:56,height:56,viewBox:'0 0 60 60',fill:'none'},
+            e('rect',{x:5,y:5,width:18,height:18,rx:4,stroke:'#94a3b8',strokeWidth:1.5}),
+            e('rect',{x:37,y:5,width:18,height:18,rx:4,stroke:'#94a3b8',strokeWidth:1.5}),
+            e('rect',{x:21,y:37,width:18,height:18,rx:4,stroke:'#94a3b8',strokeWidth:1.5}),
+            e('line',{x1:23,y1:14,x2:37,y2:14,stroke:'#94a3b8',strokeWidth:1.5,strokeDasharray:'3 2'}),
+            e('line',{x1:23,y1:14,x2:30,y2:37,stroke:'#94a3b8',strokeWidth:1.5,strokeDasharray:'3 2'}),
+            e('line',{x1:46,y1:23,x2:38,y2:37,stroke:'#94a3b8',strokeWidth:1.5,strokeDasharray:'3 2'})
+          ),
+          e('p', null, 'Drag agents here to build your pipeline'),
+          e('small', null, 'Connect nodes with arrows to form a DAG')
+        ),
+
+        e(ReactFlow, {
+          nodes, edges, onNodesChange, onEdgesChange, onConnect,
+          onNodeClick, onPaneClick, nodeTypes,
+          defaultEdgeOptions: EDGE_DEFAULTS,
+          fitView: true,
+          fitViewOptions: { padding: 0.25 },
+          deleteKeyCode: null,
+          style: { width:'100%', height:'100%' }
+        },
+          e(Background, { variant:'dots', gap:20, size:1, color:'rgba(99,120,180,0.18)' }),
+          e(Controls, { style:{ bottom:16 } }),
+          e(MiniMap, {
+            style: { bottom:16, right:16 },
+            nodeColor: n => CM[n.data?.trust_status]?.accent || '#3b82f6'
+          }),
+          e(Panel, { position:'top-right' },
+            e('span', {
+              style:{ fontSize:'11px', color:'var(--text-muted)', padding:'4px 8px',
+                      background:'rgba(5,8,16,0.75)', borderRadius:'6px', border:'1px solid var(--border)' }
+            }, `${nodes.length} node${nodes.length!==1?'s':''} · ${edges.length} edge${edges.length!==1?'s':''}`)
+          )
+        ),
+
+        // BOTTOM PANEL
+        e('div', {id:'bottom-panel', className: btab ? 'open' : ''},
+          e('div', {id:'bp-hdr'},
+            e('div', {id:'bp-tabs'},
+              ['sandbox','exec','validate'].map(tab =>
+                e('button', {
+                  key:tab, className:`btn ${btab===tab?'btn-primary':'btn-ghost'}`,
+                  style:{fontSize:'11px',padding:'4px 11px'},
+                  onClick:()=>setBtab(btab===tab?null:tab)
+                }, {sandbox:'🧪 Sandbox Report', exec:'⚡ Exec Order', validate:'⬡ Validation'}[tab])
+              )
+            ),
+            e('button', {className:'btn btn-ghost btn-icon', onClick:()=>setBtab(null)}, '✕')
+          ),
+          e('div', {id:'bp-body'},
+            btab==='sandbox' && sbReport && e(SandboxReport, {report:sbReport}),
+            btab==='exec'    && e(ExecOrderPanel, {order:execOrder, nodes}),
+            btab==='validate'&& e(ValidationPanel, {result:valResult})
+          )
+        )
+      ),
+
+      // INSPECTOR
+      e('div', {id:'inspector', className:inspOpen?'':'collapsed'},
+        e('div', {id:'insp-hdr'},
+          e('h2', null, selNode ? 'Node Config' : 'Inspector'),
+          e('button', {className:'btn btn-ghost btn-icon', onClick:()=>setInspOpen(o=>!o), style:{fontSize:'10px',padding:'4px 7px'}}, inspOpen?'→':'←')
+        ),
+        inspOpen && (
+          selNode
+            ? e(NodeInspector, { node:selNode, onConfig:updateConfig, onLabel:updateLabel, onDelete:deleteSelNode, pipeId })
+            : e('div', {id:'insp-body'},
+                e('div', {id:'insp-empty'},
+                  e('svg',{width:38,height:38,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round'},
+                    e('path',{d:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'})
+                  ),
+                  e('p', null, 'Select a node to configure'),
+                  pipeId && e('p', {style:{fontSize:'10px',color:'var(--accent-blue)',fontFamily:"'JetBrains Mono',monospace"}}, `ID: ${pipeId.slice(0,8)}…`)
+                )
+              )
+        )
+      )
+    ),
+
+    // STATUS BAR
+    e('div', {id:'statusbar'},
+      e('span', {className:'sb-dot'}),
+      e('span', null, 'AgentOS'),
+      e('span', {className:'sb-sep'}, '·'),
+      e('span', null, `${nodes.length} nodes · ${edges.length} edges`),
+      e('span', {className:'sb-sep'}, '·'),
+      e('span', null, pipeId ? `Pipeline: ${pipeId.slice(0,8)}…` : 'Unsaved'),
+      e('span', {id:'ps-badge', className:statusClass}, statusLabel)
+    )
+  );
+}
+
+// ── Node Inspector ─────────────────────────────────────────────────────────
+function NodeInspector({ node, onConfig, onLabel, onDelete, pipeId }) {
+  const cfg = node.data.config || {};
+  return e('div', {id:'insp-body'},
+    e('div', {className:'isec'},
+      e('div', {className:'isec-title'}, 'Identity'),
+      e('div', {className:'ifield'}, e('div',{className:'ilabel'},'Label'),
+        e('input',{className:'iinput',value:node.data.label,onChange:ev=>onLabel(ev.target.value),'aria-label':'Label'})
+      ),
+      e('div', {className:'ifield'}, e('div',{className:'ilabel'},'Agent ID'),
+        e('input',{className:'iinput',value:node.data.agent_id,readOnly:true,style:{opacity:.55}})
+      ),
+      e('div', {className:'ifield'}, e('div',{className:'ilabel'},'Trust Status'),
+        e('span',{className:`tbadge tb-${node.data.trust_status}`},node.data.trust_status)
+      )
+    ),
+    e('div', {className:'isec'},
+      e('div', {className:'isec-title'}, 'Execution'),
+      e('div', {className:'ifield'}, e('div',{className:'ilabel'},'Timeout (ms)'),
+        e('input',{className:'iinput',type:'number',min:100,max:30000,step:100,value:cfg.timeout??3000,onChange:ev=>onConfig('timeout',parseInt(ev.target.value))})
+      ),
+      e('div', {className:'ifield'}, e('div',{className:'ilabel'},'Retry Count'),
+        e('input',{className:'iinput',type:'number',min:0,max:10,value:cfg.retry??2,onChange:ev=>onConfig('retry',parseInt(ev.target.value))})
+      ),
+      e('div', {className:'ifield'}, e('div',{className:'ilabel'},'Execution Mode'),
+        e('select',{className:'iselect',value:cfg.execution_mode??'sequential',onChange:ev=>onConfig('execution_mode',ev.target.value)},
+          e('option',{value:'sequential'},'Sequential'),
+          e('option',{value:'parallel'},'Parallel'),
+          e('option',{value:'conditional'},'Conditional')
+        )
+      )
+    ),
+    e('div', {className:'isec'},
+      e('div', {className:'isec-title'}, 'Features'),
+      e('div', {className:'itoggle-row'},
+        e('span',{className:'itoggle-label'},'Memory Enabled'),
+        e('label',{className:'toggle'},
+          e('input',{type:'checkbox',checked:!!cfg.memory,onChange:ev=>onConfig('memory',ev.target.checked)}),
+          e('span',{className:'t-track'}), e('span',{className:'t-knob'})
+        )
+      ),
+      e('div', {className:'itoggle-row'},
+        e('span',{className:'itoggle-label'},'Emotional Context'),
+        e('label',{className:'toggle'},
+          e('input',{type:'checkbox',checked:!!cfg.emotional_context,onChange:ev=>onConfig('emotional_context',ev.target.checked)}),
+          e('span',{className:'t-track'}), e('span',{className:'t-knob'})
+        )
+      )
+    ),
+    e('div', {className:'isec'},
+      e('div', {className:'isec-title'}, 'Node Info'),
+      e('div', {
+        style:{fontSize:'10px',fontFamily:"'JetBrains Mono',monospace",color:'var(--text-muted)',
+               background:'rgba(255,255,255,0.03)',border:'1px solid var(--border)',
+               borderRadius:'6px',padding:'7px 10px',lineHeight:1.75}
+      },
+        `ID: ${node.id}`, e('br'), `Latency: ~${node.data.avg_latency_ms}ms`, e('br'),
+        `Tags: ${(node.data.capability_tags||[]).join(', ')}`
+      )
+    ),
+    e('button', {id:'btn-del-node', className:'btn btn-danger', style:{width:'100%',justifyContent:'center',marginTop:'4px'}, onClick:onDelete},
+      '🗑 Remove Node')
+  );
+}
+
+// ── Sandbox Report ─────────────────────────────────────────────────────────
+function SandboxReport({ report }) {
+  const ts = report.test_summary || {};
+  return e(React.Fragment, null,
+    e('div', {className:'report-grid'},
+      e('div',{className:'rc rc-pass'}, e('div',{className:'val'},ts.passed??0), e('div',{className:'lbl'},'Passed')),
+      e('div',{className:'rc rc-fail'}, e('div',{className:'val'},ts.failed??0), e('div',{className:'lbl'},'Failed')),
+      e('div',{className:'rc rc-warn'}, e('div',{className:'val'},ts.warnings??0), e('div',{className:'lbl'},'Warnings')),
+      e('div',{className:'rc rc-safe'},
+        e('div',{className:'val'},report.safe_to_deploy?'✅ Safe':'🚫 Blocked'),
+        e('div',{className:'lbl'},'Deploy Status')
+      )
+    ),
+    (report.defects_found||[]).length > 0 && e(React.Fragment, null,
+      e('div',{style:{fontSize:'11px',fontWeight:700,color:'var(--text-secondary)',marginBottom:'8px',textTransform:'uppercase',letterSpacing:'.06em'}},'Defects Found'),
+      e('div', {className:'defects'},
+        (report.defects_found||[]).map((d,i) =>
+          e('div', {key:i, className:'defect'},
+            e('span',{className:`dsev dsev-${d.severity}`},d.severity),
+            e('div', null,
+              e('div',{style:{fontWeight:600,color:'var(--text-primary)',marginBottom:'2px'}},d.affected_node),
+              e('div',{style:{color:'var(--text-secondary)'}},d.description)
+            )
+          )
+        )
+      )
+    )
+  );
+}
+
+// ── Exec Order Panel ───────────────────────────────────────────────────────
+function ExecOrderPanel({ order, nodes }) {
+  if (!order.length) return e('div',{style:{color:'var(--text-muted)',fontSize:'12px'}},'Click "⚡ Exec Order" in the toolbar.');
+  return e('div', null,
+    e('div',{style:{fontSize:'11px',color:'var(--text-muted)',marginBottom:'10px'}},'Topological execution order — dependencies run first:'),
+    e('div', {className:'eo-list'},
+      order.map((item,i) =>
+        e('div', {key:i, className:'eo-item'},
+          e('div',{className:'eo-num'},i+1),
+          e('div',{className:'eo-name'}, item.label||item.node_id||item),
+          item.parallel && e('span',{className:'eo-par'},'∥ parallel')
+        )
+      )
+    )
+  );
+}
+
+// ── Validation Panel ───────────────────────────────────────────────────────
+function ValidationPanel({ result }) {
+  if (!result) return e('div',{style:{color:'var(--text-muted)',fontSize:'12px'}},'Click "⬡ Validate" in the toolbar.');
+  return e('div', null,
+    result.valid
+      ? e('div',{className:'val-ok'},'✅  DAG is valid and ready to save or deploy')
+      : e('div',{className:'val-list'},(result.errors||[]).map((er,i)=>e('div',{key:i,className:'val-err'},'✕  ',er))),
+    (result.warnings||[]).length > 0 && e('div',{className:'val-list',style:{marginTop:'8px'}},(result.warnings||[]).map((w,i)=>e('div',{key:i,className:'val-warn'},'⚠  ',w)))
+  );
+}
+
+// ── App Root ───────────────────────────────────────────────────────────────
+function App() {
+  return e(ReactFlowProvider, null,
+    e('div', {id:'app'},
+      e(WorkflowComposer)
+    )
+  );
+}
+
+// ── Mount ──────────────────────────────────────────────────────────────────
+createRoot(document.getElementById('root')).render(e(App));
+</script>
+</body>
+</html>
